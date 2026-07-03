@@ -1,0 +1,148 @@
+package edu.sysu.pmglab.io.genomic;
+
+import edu.sysu.pmglab.container.indexable.IndexableSet;
+import edu.sysu.pmglab.container.indexable.LinkedSet;
+import edu.sysu.pmglab.container.intervaltree.inttree.IntIntervalTree;
+import edu.sysu.pmglab.container.list.DList;
+import edu.sysu.pmglab.ecc.ECCTable;
+import edu.sysu.pmglab.ecc.ECCTableLoader;
+import edu.sysu.pmglab.ecc.meta.ECCOptionItem;
+
+import edu.sysu.pmglab.gecc.genome.coordinate.Chromosome;
+import edu.sysu.pmglab.gecc.genome.coordinate.RefGenomeVersion;
+import edu.sysu.pmglab.io.GenomicFileType;
+
+
+import java.io.IOException;
+import java.util.Map;
+
+public class ECCInput implements GenomicInput<ECCTable> {
+    final DList<String> sources;
+    final DList<ECCTable> typedSources;
+    final RefGenomeVersion refGenomeVersion;
+    final IndexableSet<String> individuals = new LinkedSet<>();
+    volatile ECCTable[] ecc;
+    Map<Chromosome, IntIntervalTree<?>> includes;
+    Map<Chromosome, IntIntervalTree<?>> excludes;
+
+    public ECCInput(DList<String> sources, RefGenomeVersion refGenomeVersion, Map<Chromosome, IntIntervalTree<?>> includes, Map<Chromosome, IntIntervalTree<?>> excludes) {
+        this.sources = sources;
+        this.includes = includes;
+        this.excludes = excludes;
+        this.typedSources = this.sources.map(s -> {
+            try {
+                ECCTable t = new ECCTable(s);
+                return t;
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        }).asUnmodifiable();
+        this.refGenomeVersion = refGenomeVersion;
+        for (ECCTable input : this.typedSources) {
+            individuals.addAll((IndexableSet<String>) input.getOption("INDIVIDUAL"));
+        }
+
+        this.ecc = new ECCTable[this.sources.size()];
+        for (int i = 0; i < this.ecc.length; i++) {
+            ECCTableLoader loader = new ECCTableLoader()
+                    .addOption(ECCOptionItem.of("ECC_SOURCE_PATH", this.sources.get(i)))
+                    .addOption(this.typedSources.get(i).getOptions().get("INDIVIDUAL"))
+                    .addRecordsFrom(this.typedSources.get(i));
+           ;
+            this.ecc[i] = loader.build();
+        }
+    }
+
+
+    @Override
+    public ECCInput setECCTables(ECCTable[] table) {
+        this.ecc = table;
+        return this;
+    }
+
+    @Override
+    public ECCTable getSource(int index) {
+        return this.typedSources.get(index);
+    }
+
+    @Override
+    public DList<String> sourcePaths() {
+        return this.sources;
+    }
+
+    @Override
+    public DList<ECCTable> sources() {
+        return typedSources;
+    }
+
+    @Override
+    public ECCTable[] getStandardECCTables() {
+        return this.ecc;
+    }
+
+    @Override
+    public IndexableSet<String> getIndividuals() {
+        return this.individuals.asUnmodifiable();
+    }
+
+    @Override
+    public RefGenomeVersion refGenomeVersion() {
+        return this.refGenomeVersion;
+    }
+
+    @Override
+    public GenomicFileType type() {
+        return GenomicFileType.ECC;
+    }
+
+    @Override
+    public Map<Chromosome, IntIntervalTree<?>> getExcludedRegion() {
+        return excludes;
+    }
+
+    @Override
+    public Map<Chromosome, IntIntervalTree<?>> getIncludedRegion() {
+        return includes;
+    }
+
+    @Override
+    public boolean useCache() {
+        return false;
+    }
+
+    @Override
+    public String getUniqueCharacters() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(individuals);
+        sb.append("|");
+        sb.append(refGenomeVersion.toString());
+        for (String path : sources) {
+            sb.append("|");
+            sb.append(path);
+        }
+
+        for (ECCTable file : typedSources) {
+            sb.append("|");
+            sb.append(file.toString());
+        }
+
+        sb.append("|");
+        sb.append(includes==null?".":includes.toString());
+
+        sb.append("|");
+        sb.append(excludes==null?".":excludes.toString());
+        return sb.toString();
+    }
+
+    @Override
+    public String getFileUniqueCharacters() {
+        StringBuilder sb = new StringBuilder();
+        for (ECCTable file : typedSources) {
+            if (sb.length() > 0) {
+                sb.append("|");
+            }
+            sb.append(file.toString());
+        }
+        return sb.toString();
+    }
+}
